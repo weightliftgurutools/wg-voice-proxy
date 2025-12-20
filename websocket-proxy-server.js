@@ -67,10 +67,21 @@ wss.on('connection', (clientWs, req) => {
                 });
 
                 xaiWs.on('message', (xaiMessage) => {
-                    // Forward xAI messages to browser client (could be JSON string or Buffer)
+                    // Forward xAI messages to browser client
+                    // xAI sends JSON strings, forward as text
                     if (!isClosing && clientWs.readyState === WebSocket.OPEN) {
-                        // Send message as-is (xAI sends JSON strings)
-                        clientWs.send(xaiMessage);
+                        try {
+                            // xAI sends messages as strings (JSON)
+                            const messageStr = xaiMessage.toString();
+                            const msgData = JSON.parse(messageStr);
+                            console.log(`[Proxy] ${connectionId} - Received from xAI:`, msgData.type || 'unknown');
+                            // Forward as text (not binary) to preserve JSON format
+                            clientWs.send(messageStr);
+                        } catch (e) {
+                            console.log(`[Proxy] ${connectionId} - Received non-JSON message from xAI, forwarding as-is`);
+                            // If not JSON, forward as-is (shouldn't happen but handle gracefully)
+                            clientWs.send(xaiMessage);
+                        }
                     }
                 });
 
@@ -99,11 +110,21 @@ wss.on('connection', (clientWs, req) => {
                 }));
 
             } else if (xaiWs && xaiWs.readyState === WebSocket.OPEN) {
-                // Forward subsequent messages to xAI as-is
-                // Client sends messages as JSON strings, forward directly
-                xaiWs.send(message);
+                // Forward subsequent messages to xAI
+                // Client sends messages as JSON strings, ensure we send as string
+                try {
+                    const messageStr = message.toString();
+                    const msgData = JSON.parse(messageStr);
+                    console.log(`[Proxy] ${connectionId} - Forwarding message to xAI:`, msgData.type || 'unknown');
+                    // Send as string to xAI (xAI expects JSON strings)
+                    xaiWs.send(messageStr);
+                } catch (e) {
+                    console.log(`[Proxy] ${connectionId} - Forwarding message to xAI (non-JSON, sending as-is)`);
+                    // If not JSON, send as-is (shouldn't happen but handle gracefully)
+                    xaiWs.send(message);
+                }
             } else {
-                console.warn(`[Proxy] ${connectionId} - Received message before initialization or xAI not connected`);
+                console.warn(`[Proxy] ${connectionId} - Received message before initialization or xAI not connected. xAI readyState:`, xaiWs?.readyState);
             }
 
         } catch (error) {
